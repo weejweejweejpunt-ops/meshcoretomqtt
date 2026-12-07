@@ -35,6 +35,8 @@ READ_COMMANDS = frozenset({
     "get name", "get public.key", "get prv.key", "get radio", "ver", "board",
     "stats-core", "stats-radio", "stats-packets",
 })
+# Only the DMC "-stats" observer firmware accepts this; see bridge/filter_stats.py.
+_FILTER_STATS_RE = re.compile(r"get filter\.stats (0|[1-9][0-9]{0,3})\Z")
 _ADDRESS_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
 _ADAPTER_RE = re.compile(r"hci[0-9]{1,3}\Z")
 _HELPER_RE = re.compile(r"[^\x00-\x20]+\Z")
@@ -50,6 +52,7 @@ class _PendingCommand:
     response: list[str]
     deadline: float
     claimed: bool = False
+    raw: bytes = b""
 
 
 def encode_packet(kind: int, session: int, ident: int, payload: bytes = b"") -> bytes:
@@ -376,6 +379,7 @@ class CocConnection(SerialConnection):
                 with self._pending_lock:
                     pending = self._pending.get(packet.ident)
                     if pending is not None:
+                        pending.raw = packet.payload
                         pending.response.append(packet.payload.decode("utf-8", "replace"))
                         pending.event.set()
         except (OSError, EOFError, ValueError):
@@ -402,8 +406,10 @@ class CocConnection(SerialConnection):
         text = text.rstrip("> ").strip()
         return text or "(no output)"
 
-    def execute_command(self, command: str, timeout: float = 10.0) -> tuple[bool, str]:
-        if not isinstance(command, str) or not (command in READ_COMMANDS or self._canonical_time(command)):
+    def execute_command(self, command: str, timeout: float = 10.0, *, raw: bool = False):
+        """Returns (ok, text); with raw=True the reply bytes exactly as received."""
+        if not isinstance(command, str) or not (command in READ_COMMANDS or self._canonical_time(command)
+                                                or _FILTER_STATS_RE.fullmatch(command)):
             return False, "Command not allowed"
         if not self.is_open:
             return False, "CoC disconnected"
@@ -424,6 +430,8 @@ class CocConnection(SerialConnection):
                 return False, "CoC control queue full"
             if not pending.event.wait(max(0.0, pending.deadline - time.monotonic())):
                 return False, "Command timeout"
+            if raw:
+                return True, pending.raw
             return True, self._extract_response(command, pending.response[0])
         except (OSError, ValueError):
             return False, "CoC command transport failed"

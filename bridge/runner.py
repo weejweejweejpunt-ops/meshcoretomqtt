@@ -16,6 +16,7 @@ from . import serial_connection
 from . import coc_connection
 from . import message_parser
 from . import background
+from . import filter_stats
 from .auth_provider import MeshCoreAuthProvider
 from .mqtt_publish import publish_status
 
@@ -237,6 +238,7 @@ def _run(state: BridgeState, stats_thread: threading.Thread, transport_factory) 
 
     # Start stats logging thread
     stats_thread.start()
+    filter_stats.start(state)
     logger.debug("[STATS] Started statistics logging thread")
 
     # Watchdog: force reconnect if no data received for this many seconds.
