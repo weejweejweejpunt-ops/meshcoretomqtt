@@ -166,6 +166,30 @@ def test_device_stats_are_reassembled_to_serial_connection_shape():
     conn.close(); data.close(); control.close()
 
 
+def test_packet_counters_are_passed_on_under_the_names_of_dmcs_own_observer():
+    # The repeater counts received and sent packets; Cornmeister needs them in the status
+    # message (stats.packets_received / packets_sent) to work out the error share.
+    conn, data, control = start_pair(session=1004, peer="counters-peer")
+    outcome = []
+    worker = threading.Thread(target=lambda: outcome.append(conn.get_device_stats()))
+    worker.start()
+    responses = {
+        "stats-core": b'{"battery_mv":4084,"uptime_secs":166304,"errors":0,"queue_len":0}',
+        "stats-radio": b'{"noise_floor":-115,"last_rssi":-99,"last_snr":9.50,"tx_air_secs":2226,"rx_air_secs":18823}',
+        "stats-packets": (b'{"recv":58573,"sent":7442,"flood_tx":1,"direct_tx":2,'
+                          b'"flood_rx":3,"direct_rx":4,"recv_errors":13167}'),
+    }
+    for _ in range(3):
+        cmd = decode_packet(recv_frame(control), "device")
+        send_frame(control, frame(REPLY, 1004, cmd.ident, responses[cmd.payload.decode()]))
+    worker.join(1)
+    assert outcome == [{"battery_mv": 4084, "uptime_secs": 166304, "debug_flags": 0,
+                        "queue_len": 0, "noise_floor": -115, "tx_air_secs": 2226,
+                        "rx_air_secs": 18823, "recv_errors": 13167,
+                        "packets_received": 58573, "packets_sent": 7442}]
+    conn.close(); data.close(); control.close()
+
+
 def test_coc_config_requires_pinned_peer_and_two_distinct_absolute_ipc_paths():
     config = {"coc": {"address": "02:00:00:00:00:01", "helper": "/opt/mctomqtt/coc-helper",
                       "adapter": "hci0", "data_socket": "/tmp/data.sock",

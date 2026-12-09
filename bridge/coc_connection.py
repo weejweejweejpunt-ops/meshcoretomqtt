@@ -472,7 +472,7 @@ class CocConnection(SerialConnection):
         fields = {
             "stats-core": {"battery_mv": "battery_mv", "uptime_secs": "uptime_secs", "errors": "debug_flags", "queue_len": "queue_len"},
             "stats-radio": {"noise_floor": "noise_floor", "tx_air_secs": "tx_air_secs", "rx_air_secs": "rx_air_secs"},
-            "stats-packets": {"recv_errors": "recv_errors"},
+            "stats-packets": {"recv_errors": "recv_errors", "recv": "packets_received", "sent": "packets_sent"},
         }
         for command, mapping in fields.items():
             response = self._get(command)
