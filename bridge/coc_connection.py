@@ -35,9 +35,9 @@ READ_COMMANDS = frozenset({
     "get name", "get public.key", "get prv.key", "get radio", "ver", "board",
     "stats-core", "stats-radio", "stats-packets",
 })
-# Only the DMC "-stats" observer firmware accepts the first, and only "-cfg-" firmware
-# the second; see bridge/filter_stats.py and bridge/node_reports.py.
-_PIECE_COMMAND_RE = re.compile(r"get (?:filter|config)\.stats (0|[1-9][0-9]{0,3})\Z")
+# Only the DMC observer firmware accepts these, each only when its version says so
+# ("-stats-", "-cfg-", "-nb-"); see bridge/filter_stats.py and bridge/node_reports.py.
+_PIECE_COMMAND_RE = re.compile(r"get (?:filter|config|neighbors)\.stats (0|[1-9][0-9]{0,3})\Z")
 _ADDRESS_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
 _ADAPTER_RE = re.compile(r"hci[0-9]{1,3}\Z")
 _HELPER_RE = re.compile(r"[^\x00-\x20]+\Z")
