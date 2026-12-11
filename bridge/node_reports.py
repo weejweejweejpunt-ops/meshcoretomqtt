@@ -14,6 +14,9 @@ The config message also gets an `mqtt` section, with how this host publishes, in
 keys of DMC's WiFi observer: topics, directions, intervals, area code and the names of
 the brokers (never their addresses or credentials). The repeater does not know these.
 
+The node settings also say whether the repeater forwards. That goes into the status
+message as `repeat`; without it Cornmeister shows "off".
+
 Both go to brokers under dutchmeshcore.nl only, unless [topics] or [broker.topics]
 names a `config` or `neighbors` topic. Settings, all optional:
 
@@ -32,6 +35,7 @@ from typing import Any, TYPE_CHECKING
 
 from . import filter_stats, topics
 from .coc_connection import CocConnection
+from .mqtt_publish import publish_status
 
 if TYPE_CHECKING:
     from .state import BridgeState
@@ -114,9 +118,19 @@ class Reporter:
             scanning = " (normal while the repeater is still scanning)" if kind == "neighbors" else ""
             return f"could not read the {name}{scanning}"
         if kind == "config":
+            self._remember_repeat(snapshot)
             snapshot.setdefault("mqtt", mqtt_settings(self.state, version))
         sent = filter_stats.publish(self.state, snapshot, kind)
         return f"published to {sent} broker(s)" if sent else f"no broker for the {name}"
+
+    def _remember_repeat(self, snapshot: dict[str, Any]) -> None:
+        repeat = snapshot.get("repeat")
+        if not isinstance(repeat, dict) or "disable_fwd" not in repeat:
+            return
+        mode = "off" if repeat["disable_fwd"] else "on"
+        if mode != getattr(self.state, "repeat_mode", ""):
+            self.state.repeat_mode = mode
+            publish_status(self.state, "online")   # do not wait for the next status
 
     def tick(self, now: float) -> None:
         options = settings(self.state.config)

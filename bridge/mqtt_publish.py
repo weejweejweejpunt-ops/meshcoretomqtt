@@ -78,6 +78,11 @@ def build_status_message(state: BridgeState, status: str, include_stats: bool = 
         "client_version": state.client_version
     }
 
+    # "on" or "off", as DMC's observers send it; unknown until the node settings are read
+    repeat = getattr(state, "repeat_mode", "")
+    if repeat:
+        message["repeat"] = repeat
+
     if include_stats and state.stats['device']:
         message['stats'] = state.stats['device']
 

@@ -1,7 +1,10 @@
 """The node settings and the neighbour list, read over CoC."""
 import json
 
+import pytest
+
 from bridge import node_reports
+from bridge.mqtt_publish import build_status_message
 from tests.test_filter_stats import BROKERS, STATS_VERSION, Device, State, pieces
 
 CFG_VERSION = "v1.19.0.1-coc-stats-cfg-dutchmeshcore.nl-abc1234 (Build: 11-Dec-2026)"
@@ -12,7 +15,18 @@ OWN_KEY = "AB" * 32
 def state_with(device=None, **options):
     state = State(device, BROKERS)
     state.config["reports"] = options
+    state.mqtt_connected, state.stats = True, {"device": {}, "publish_failures": 0}
+    state.radio_info, state.model, state.firmware_version = "869.618,62.5,7,5", "test", NB_VERSION
+    state.client_version = "meshcoretomqtt/test"
     return state
+
+
+def statuses(state):
+    return [json.loads(entry[1]) for entry in state.published(0) if entry[0].endswith("/status")]
+
+
+def reports(state):
+    return [entry for entry in state.published(0) if not entry[0].endswith("/status")]
 
 
 def test_node_settings_reach_only_the_dmc_broker():
@@ -23,7 +37,7 @@ def test_node_settings_reach_only_the_dmc_broker():
     try:
         state = state_with(device.conn)
         assert node_reports.Reporter(state, 0.0).publish("config") == "published to 1 broker(s)"
-        topic, payload = state.published(0)[0][:2]
+        topic, payload = reports(state)[0][:2]
         assert topic == "meshcore/UTC/" + OWN_KEY + "/config"
         message = json.loads(payload)
         assert {key: message[key] for key in body} == body
@@ -53,7 +67,7 @@ def test_the_node_settings_say_how_the_host_publishes():
         state.config["topics"] = {"status": "meshcore/{IATA}/{PUBLIC_KEY}/status",
                                   "raw": "meshcore/{IATA}/{PUBLIC_KEY}/raw"}
         assert node_reports.Reporter(state, 0.0).publish("config") == "published to 1 broker(s)"
-        payload = state.published(0)[0][1]
+        payload = reports(state)[0][1]
         assert json.loads(payload)["mqtt"] == {
             "status": 1, "packets": 1, "raw": 0, "neighbors": 1, "rx": 1, "tx": 1,
             "status_interval": 300000, "filter_interval": 60000, "neighbors_interval": 1800000,
@@ -71,12 +85,29 @@ def test_a_switched_off_or_missing_neighbour_list_is_reported_as_off():
     assert node_reports.mqtt_settings(state_with(), CFG_VERSION)["neighbors"] == 0
 
 
+@pytest.mark.parametrize("disabled, mode", [(0, "on"), (1, "off")])
+def test_the_status_says_whether_the_repeater_forwards(disabled, mode):
+    body = {"boot_id": 1, "repeat": {"disable_fwd": disabled, "flood_max": 48}}
+    device = Device(NB_VERSION, pieces(json.dumps(body).encode()))
+    try:
+        state = state_with(device.conn)
+        assert "repeat" not in build_status_message(state, "online")   # not read yet
+        reporter = node_reports.Reporter(state, 0.0)
+        reporter.publish("config")
+        assert [status["repeat"] for status in statuses(state)] == [mode]   # sent at once
+        assert build_status_message(state, "offline", include_stats=False)["repeat"] == mode
+        reporter.publish("config")
+        assert len(statuses(state)) == 1   # unchanged: the regular status carries it
+    finally:
+        device.close()
+
+
 def test_the_neighbour_list_is_passed_on_as_the_repeater_gives_it():
     device = Device(NB_VERSION, pieces(json.dumps(NEIGHBOURS).encode()))
     try:
         state = state_with(device.conn)
         assert node_reports.Reporter(state, 0.0).publish("neighbors") == "published to 1 broker(s)"
-        topic, payload = state.published(0)[0][:2]
+        topic, payload = reports(state)[0][:2]
         assert topic == "meshcore/UTC/" + OWN_KEY + "/neighbors"
         message = json.loads(payload)
         assert message["origin_id"] == OWN_KEY and message["timestamp"]
@@ -102,11 +133,11 @@ def test_while_the_repeater_scans_the_list_is_asked_again_after_a_minute():
         reporter.tick(1119.0)
         assert not state.published(0)
         reporter.tick(1120.0)
-        assert len(state.published(0)) == 1
+        assert len(reports(state)) == 1
         reporter.tick(1120.0 + 899)
-        assert len(state.published(0)) == 1
+        assert len(reports(state)) == 1
         reporter.tick(1120.0 + 900)
-        assert len(state.published(0)) == 2
+        assert len(reports(state)) == 2
     finally:
         device.close()
 
