@@ -35,8 +35,9 @@ READ_COMMANDS = frozenset({
     "get name", "get public.key", "get prv.key", "get radio", "ver", "board",
     "stats-core", "stats-radio", "stats-packets",
 })
-# Only the DMC "-stats" observer firmware accepts this; see bridge/filter_stats.py.
-_FILTER_STATS_RE = re.compile(r"get filter\.stats (0|[1-9][0-9]{0,3})\Z")
+# Only the DMC "-stats" observer firmware accepts the first, and only "-cfg-" firmware
+# the second; see bridge/filter_stats.py and bridge/node_reports.py.
+_PIECE_COMMAND_RE = re.compile(r"get (?:filter|config)\.stats (0|[1-9][0-9]{0,3})\Z")
 _ADDRESS_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
 _ADAPTER_RE = re.compile(r"hci[0-9]{1,3}\Z")
 _HELPER_RE = re.compile(r"[^\x00-\x20]+\Z")
@@ -409,7 +410,7 @@ class CocConnection(SerialConnection):
     def execute_command(self, command: str, timeout: float = 10.0, *, raw: bool = False):
         """Returns (ok, text); with raw=True the reply bytes exactly as received."""
         if not isinstance(command, str) or not (command in READ_COMMANDS or self._canonical_time(command)
-                                                or _FILTER_STATS_RE.fullmatch(command)):
+                                                or _PIECE_COMMAND_RE.fullmatch(command)):
             return False, "Command not allowed"
         if not self.is_open:
             return False, "CoC disconnected"
@@ -470,7 +471,7 @@ class CocConnection(SerialConnection):
     def get_device_stats(self) -> dict[str, Any]:
         stats: dict[str, Any] = {}
         fields = {
-            "stats-core": {"battery_mv": "battery_mv", "uptime_secs": "uptime_secs", "errors": "debug_flags", "queue_len": "queue_len"},
+            "stats-core": {"battery_mv": "battery_mv", "uptime_secs": "uptime_secs", "errors": "debug_flags", "queue_len": "queue_len", "internal_heap": "internal_heap"},
             "stats-radio": {"noise_floor": "noise_floor", "tx_air_secs": "tx_air_secs", "rx_air_secs": "rx_air_secs"},
             "stats-packets": {"recv_errors": "recv_errors", "recv": "packets_received", "sent": "packets_sent"},
         }

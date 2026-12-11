@@ -143,7 +143,7 @@ def test_broken_or_changed_snapshot_is_not_published():
 def test_an_explicit_filter_topic_overrides_the_default():
     brokers = [{"name": "own", "server": "mqtt.local", "topics": {"filter": "x/{IATA}/f", "iata": "AMS"}}]
     state = State(None, brokers)
-    assert filter_stats.filter_topic(state, 0) == "x/AMS/f"
+    assert filter_stats.report_topic(state, "filter", 0) == "x/AMS/f"
 
 
 def test_only_the_allowed_shape_of_the_command_is_sent():

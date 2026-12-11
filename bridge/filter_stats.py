@@ -39,12 +39,12 @@ def supported(version: str | None) -> bool:
     return bool(version) and "-stats-" in version
 
 
-def read_snapshot(device: Any) -> dict[str, Any] | None:
+def read_snapshot(device: Any, command: str = "get filter.stats") -> dict[str, Any] | None:
     """Read one snapshot; None if any piece is missing or does not fit."""
     data = bytearray()
     first: tuple[int, int] | None = None
     for _ in range(MAX_PIECES):
-        ok, reply = device.execute_command(f"get filter.stats {len(data)}", raw=True)
+        ok, reply = device.execute_command(f"{command} {len(data)}", raw=True)
         if not ok:
             return None
         match = _HEADER.match(reply)
@@ -68,19 +68,19 @@ def read_snapshot(device: Any) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def filter_topic(state: BridgeState, broker_idx: int) -> str:
-    """The topic for this broker, or "" if it should not get the statistics."""
-    explicit = topics.get_topic(state, "filter", broker_idx)
+def report_topic(state: BridgeState, kind: str, broker_idx: int) -> str:
+    """The `kind` topic for this broker, or "" if it should not get it."""
+    explicit = topics.get_topic(state, kind, broker_idx)
     if explicit:
         return explicit
     server = str(topics.get_broker_config(state, broker_idx).get("server", "")).lower().rstrip(".")
     if server != "dutchmeshcore.nl" and not server.endswith(".dutchmeshcore.nl"):
         return ""
     status = topics.get_topic(state, "status", broker_idx)
-    return status[: -len("status")] + "filter" if status.endswith("/status") else ""
+    return status[: -len("status")] + kind if status.endswith("/status") else ""
 
 
-def publish(state: BridgeState, snapshot: dict[str, Any]) -> int:
+def publish(state: BridgeState, snapshot: dict[str, Any], kind: str = "filter") -> int:
     """Publish to every connected broker that wants it; returns how many accepted."""
     message = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -93,14 +93,14 @@ def publish(state: BridgeState, snapshot: dict[str, Any]) -> int:
     for info in list(state.mqtt_clients):
         if not info.get("connected", False):
             continue
-        topic = filter_topic(state, info["broker_idx"])
+        topic = report_topic(state, kind, info["broker_idx"])
         if not topic:
             continue
         try:
             if info["client"].publish(topic, payload, qos=0, retain=False):
                 sent += 1
         except Exception as error:  # a broker problem must not stop the bridge
-            logger.debug(f"[FILTER] Publish error: {error}")
+            logger.debug(f"[{kind.upper()}] Publish error: {error}")
     return sent
 
 

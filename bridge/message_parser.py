@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
+from . import neighbours
 from . import topics
 from .mqtt_publish import safe_publish
 
@@ -62,6 +63,7 @@ def parse_and_publish(state: BridgeState, line: str) -> None:
 
         if direction == "rx":
             state.stats['packets_rx'] += 1
+            neighbours.observe(state, state.last_raw, packet_match.group(4), packet_match.group(8))
         else:
             state.stats['packets_tx'] += 1
 
