@@ -10,6 +10,10 @@ The repeater scans for its neighbours and asks them for their regions itself, on
 a day, and only while the list is being read. Until the first scan is done it has
 no list; reading it is retried every minute.
 
+The config message also gets an `mqtt` section, with how this host publishes, in the
+keys of DMC's WiFi observer: topics, directions, intervals, area code and the names of
+the brokers (never their addresses or credentials). The repeater does not know these.
+
 Both go to brokers under dutchmeshcore.nl only, unless [topics] or [broker.topics]
 names a `config` or `neighbors` topic. Settings, all optional:
 
@@ -26,7 +30,7 @@ import threading
 import time
 from typing import Any, TYPE_CHECKING
 
-from . import filter_stats
+from . import filter_stats, topics
 from .coc_connection import CocConnection
 
 if TYPE_CHECKING:
@@ -35,6 +39,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MIN_INTERVAL = 60
+STATUS_INTERVAL = 300     # bridge/background.py publishes the status this often
+ALL_PACKET_TYPES = 65535  # this bridge does not filter by type per broker
 # report: version marker, command, name, seconds between reads, first read after
 REPORTS = {
     "config": ("-cfg-", "get config.stats", "node settings", 300, 20),
@@ -59,6 +65,34 @@ def _interval(config: dict[str, Any], kind: str) -> int:
     return max(value, MIN_INTERVAL)
 
 
+def mqtt_settings(state: BridgeState, version: str) -> dict[str, Any]:
+    """How this host publishes, as DMC's observer reports its own MQTT settings."""
+    brokers = [(index, broker) for index, broker in enumerate(state.config.get("broker", []))
+               if broker.get("enabled", False)]
+
+    def has_topic(kind: str) -> int:
+        return int(any(topics.get_topic(state, kind, index) for index, _ in brokers))
+
+    neighbors = (supported(version, "neighbors")
+                 and settings(state.config).get("neighbors", True) is not False)
+    packets = has_topic("packets")
+    return {
+        "status": has_topic("status"),
+        "packets": packets,
+        "raw": 0,             # no separate raw messages; the bytes are in the packet messages
+        "neighbors": int(neighbors),
+        "rx": packets,
+        "tx": packets,
+        "status_interval": STATUS_INTERVAL * 1000,
+        "filter_interval": filter_stats._interval(state.config) * 1000,
+        "neighbors_interval": _interval(state.config, "neighbors") * 1000 if neighbors else 0,
+        "iata": state.global_iata,
+        "slot_presets": [str(broker.get("name") or "custom") for _, broker in brokers],
+        "slot_topics": [""] * len(brokers),
+        "slot_filters": [ALL_PACKET_TYPES] * len(brokers),
+    }
+
+
 class Reporter:
     def __init__(self, state: BridgeState, now: float) -> None:
         self.state = state
@@ -79,6 +113,8 @@ class Reporter:
         if snapshot is None:
             scanning = " (normal while the repeater is still scanning)" if kind == "neighbors" else ""
             return f"could not read the {name}{scanning}"
+        if kind == "config":
+            snapshot.setdefault("mqtt", mqtt_settings(self.state, version))
         sent = filter_stats.publish(self.state, snapshot, kind)
         return f"published to {sent} broker(s)" if sent else f"no broker for the {name}"
 
